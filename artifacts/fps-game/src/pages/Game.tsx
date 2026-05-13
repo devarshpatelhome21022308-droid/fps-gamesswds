@@ -601,6 +601,8 @@ export default function Game() {
   const [pickupFlash, setPickupFlash] = useState<WeaponType | null>(null);
   const [mpPlayerCount, setMpPlayerCount] = useState(1);
   const [boundaryWarning, setBoundaryWarning] = useState(false);
+  const [killFeed, setKillFeed] = useState<{ id: number; killer: string; victim: string; isLocal: boolean; ts: number }[]>([]);
+  const [eliminatedFlash, setEliminatedFlash] = useState<string | null>(null);
 
   const recentKillsRef = useRef<number[]>([]);
   const pointsRef = useRef(0);
@@ -746,6 +748,16 @@ export default function Game() {
 
     engine.onPlayerCountChanged = (count) => setMpPlayerCount(count);
 
+    engine.onKillFeed = (killerName, victimName, isLocalKiller) => {
+      const id = nextId();
+      setKillFeed(prev => [...prev.slice(-5), { id, killer: killerName, victim: victimName, isLocal: isLocalKiller, ts: Date.now() }]);
+      setTimeout(() => setKillFeed(prev => prev.filter(k => k.id !== id)), 4000);
+      if (isLocalKiller) {
+        setEliminatedFlash(victimName);
+        setTimeout(() => setEliminatedFlash(null), 2200);
+      }
+    };
+
     engine.onWeaponPickup = (type) => {
       setPickupFlash(type);
       setTimeout(() => setPickupFlash(null), 2200);
@@ -802,6 +814,7 @@ export default function Game() {
     setHitArrows([]); setMultiKillNotif(null);
     setNearbyDrop(false); setPickupFlash(null);
     setMpPlayerCount(1); setBoundaryWarning(false);
+    setKillFeed([]); setEliminatedFlash(null);
     const finalCode = code ?? genRoomCode();
     if (code) setRoomCode(code); else setRoomCode(finalCode);
     setScreen("playing");
@@ -815,7 +828,7 @@ export default function Game() {
     setTimeout(() => {
       const canvas = canvasRef.current; if (!canvas) return;
       try { (canvas.requestPointerLock as any)({ unadjustedMovement: true }); } catch { canvas.requestPointerLock(); }
-    }, 100);
+    }, 400);
   }, []);
 
   const handleBackToMenu = useCallback(() => {
@@ -1053,6 +1066,31 @@ export default function Game() {
         ))}
       </div>
 
+      {/* Kill feed (multiplayer) */}
+      {killFeed.length > 0 && (
+        <div className="absolute pointer-events-none" style={{ top: "4.5rem", right: "1.2rem", zIndex: 60, display: "flex", flexDirection: "column", gap: "0.3rem", alignItems: "flex-end" }}>
+          {killFeed.map(k => (
+            <div key={k.id} style={{ display: "flex", alignItems: "center", gap: "0.4rem", background: k.isLocal ? "rgba(255,60,0,0.22)" : "rgba(0,0,0,0.55)", border: k.isLocal ? "1px solid rgba(255,80,0,0.5)" : "1px solid rgba(255,255,255,0.08)", borderRadius: "0.4rem", padding: "0.2rem 0.55rem", fontFamily: "monospace", fontSize: "0.7rem", animation: "fadeIn 0.2s ease-out", backdropFilter: "blur(2px)" }}>
+              <span style={{ color: k.isLocal ? "#ffcc00" : "rgba(255,255,255,0.75)", fontWeight: 700, letterSpacing: "0.04em" }}>{k.killer.toUpperCase()}</span>
+              <span style={{ fontSize: "0.9rem" }}>💀</span>
+              <span style={{ color: k.isLocal ? "#ff4444" : "rgba(255,100,100,0.85)", fontWeight: 700, letterSpacing: "0.04em" }}>{k.victim.toUpperCase()}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Eliminated flash */}
+      {eliminatedFlash && (
+        <div className="absolute pointer-events-none" style={{ top: "35%", left: "50%", transform: "translateX(-50%)", zIndex: 65, textAlign: "center" }}>
+          <div style={{ fontFamily: "monospace", fontWeight: 900, fontSize: "1.6rem", color: "#ff4400", textShadow: "0 0 30px rgba(255,80,0,0.9)", letterSpacing: "0.25em", textTransform: "uppercase", animation: "popIn 0.18s ease-out" }}>
+            ☠ ELIMINATED
+          </div>
+          <div style={{ fontFamily: "monospace", fontSize: "0.7rem", color: "rgba(255,200,100,0.8)", letterSpacing: "0.2em", marginTop: "0.3rem" }}>
+            {eliminatedFlash.toUpperCase()}
+          </div>
+        </div>
+      )}
+
       {/* Multi-kill */}
       {multiKillNotif && (
         <div className="absolute pointer-events-none" style={{ top: "38%", left: "50%", transform: "translateX(-50%)", zIndex: 62 }}>
@@ -1185,6 +1223,7 @@ export default function Game() {
       <style>{`
         @keyframes floatUp { 0%{opacity:1;transform:translate(-50%,-50%) translateY(0)} 100%{opacity:0;transform:translate(-50%,-50%) translateY(-40px)} }
         @keyframes popIn { 0%{transform:translateX(-50%) scale(0.6);opacity:0} 60%{transform:translateX(-50%) scale(1.12)} 100%{transform:translateX(-50%) scale(1);opacity:1} }
+        @keyframes fadeIn { 0%{opacity:0;transform:translateX(12px)} 100%{opacity:1;transform:translateX(0)} }
       `}</style>
     </div>
   );

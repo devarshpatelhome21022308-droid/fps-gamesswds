@@ -8,9 +8,9 @@ export type PrimaryWeaponType = "ar" | "sniper" | "smg" | "shotgun";
 const WALK_SPEED    = 8;
 const SPRINT_SPEED  = 16;
 const CROUCH_SPEED  = 4;
-const JUMP_FORCE    = 13;
-const RISE_GRAVITY  = -22;
-const FALL_GRAVITY  = -36;
+const JUMP_FORCE    = 8;
+const RISE_GRAVITY  = -20;
+const FALL_GRAVITY  = -32;
 const ACCEL         = 22;
 const DECEL         = 28;
 const STAND_HEIGHT  = 2.0;
@@ -783,7 +783,7 @@ export class Player {
     // Camera with landing bob
     const camPos = this.position.clone();
     camPos.y = this.position.y - (this.height - STAND_HEIGHT) * 0.7;
-    camPos.y -= this.landingBob * Math.abs(Math.sin(performance.now() * 0.005));
+    camPos.y -= this.landingBob;
     this.camera.position.copy(camPos);
     this.camera.rotation.order = "YXZ";
     this.camera.rotation.y = this.yaw;

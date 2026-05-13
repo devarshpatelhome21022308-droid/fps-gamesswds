@@ -44,7 +44,7 @@ export class MultiplayerManager {
   remotePlayers = new Map<string, RemotePlayer>();
 
   onYouHit: ((amount: number, headshot: boolean, attackerId: string) => void) | null = null;
-  onPlayerKilled: ((killerId: string, killedName: string) => void) | null = null;
+  onPlayerKilled: ((killerName: string, killedName: string, isLocalKiller: boolean) => void) | null = null;
   onChatMessage: ((name: string, text: string) => void) | null = null;
   onPlayerCountChanged: ((count: number) => void) | null = null;
 
@@ -124,7 +124,10 @@ export class MultiplayerManager {
         rp.health = 0;
         rp.mesh.visible = false;
         this._updatePlayerUI(rp);
-        this.onPlayerKilled?.(msg.killerId, rp.name);
+        const isLocalKiller = msg.killerId === this.localId;
+        const killerRp = this.remotePlayers.get(msg.killerId);
+        const killerName = isLocalKiller ? this.name : (killerRp?.name ?? "Unknown");
+        this.onPlayerKilled?.(killerName, rp.name, isLocalKiller);
       }
     }
 
@@ -169,17 +172,17 @@ export class MultiplayerManager {
     const group = new THREE.Group();
 
     // Body (capsule-like — use cylinder + sphere)
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xff3300, roughness: 0.7, metalness: 0.1 });
+    const bodyMat = new THREE.MeshBasicMaterial({ color: 0xff3300 });
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.2, 10), bodyMat);
     body.position.y = 0.6;
     group.add(body);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), bodyMat);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), new THREE.MeshBasicMaterial({ color: 0xff6633 }));
     head.position.y = 1.55;
     group.add(head);
 
     // Team color band
-    const bandMat = new THREE.MeshStandardMaterial({ color: 0xff6600, roughness: 0.5 });
+    const bandMat = new THREE.MeshBasicMaterial({ color: 0xff9900 });
     const band = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.12, 10), bandMat);
     band.position.y = 1.0;
     group.add(band);

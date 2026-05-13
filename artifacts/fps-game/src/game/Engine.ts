@@ -58,6 +58,7 @@ export class Engine {
   onChatMessage:     ((name: string, text: string) => void) | null = null;
   onPlayerCountChanged: ((count: number) => void) | null = null;
   onBoundaryDeath:   (() => void) | null = null;
+  onKillFeed:        ((killerName: string, victimName: string, isLocalKiller: boolean) => void) | null = null;
 
   private prevKills = 0;
   private multiKillQueue: number[] = [];
@@ -185,6 +186,9 @@ export class Engine {
 
     this.mp.onChatMessage = (name, text) => { this.onChatMessage?.(name, text); };
     this.mp.onPlayerCountChanged = (count) => { this.onPlayerCountChanged?.(count); };
+    this.mp.onPlayerKilled = (killerName, victimName, isLocalKiller) => {
+      this.onKillFeed?.(killerName, victimName, isLocalKiller);
+    };
 
     this.setupLighting();
     this.buildSkyDome();
