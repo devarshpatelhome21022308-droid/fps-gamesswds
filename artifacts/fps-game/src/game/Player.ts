@@ -620,18 +620,36 @@ export class Player {
       this.velocity.y += grav * dt;
     }
 
-    // Move & collide
-    const tryMove = (dx: number, dy: number, dz: number) => {
-      const next = this.position.clone().add(new THREE.Vector3(dx, dy, dz));
-      if (!this.map.collidesXZ(next, this.height)) {
-        this.position.copy(next);
+    // Move & collide — try X and Z independently for wall-sliding
+    const tryMove = (dx: number, dz: number) => {
+      if (dx !== 0) {
+        const nx = this.position.clone();
+        nx.x += dx;
+        if (!this.map.collidesXZ(nx, this.height)) this.position.x = nx.x;
+        else this.velocity.x = 0;
+      }
+      if (dz !== 0) {
+        const nz = this.position.clone();
+        nz.z += dz;
+        if (!this.map.collidesXZ(nz, this.height)) this.position.z = nz.z;
+        else this.velocity.z = 0;
       }
     };
 
     this.prevVelY = this.velocity.y;
 
-    tryMove(this.velocity.x * dt, 0, 0);
-    tryMove(0, 0, this.velocity.z * dt);
+    tryMove(this.velocity.x * dt, this.velocity.z * dt);
+
+    // Push-out: eject player if they are already overlapping with any wall geometry
+    // (catches corner clips, fast movement tunnelling, and spawn-inside-wall cases)
+    const pushOut = this.map.computeWallPushOut(this.position, this.height);
+    if (pushOut.x !== 0 || pushOut.z !== 0) {
+      this.position.x += pushOut.x;
+      this.position.z += pushOut.z;
+      // Damp velocity in push-out direction so player doesn't keep fighting the wall
+      if (pushOut.x * this.velocity.x < 0) this.velocity.x *= 0.2;
+      if (pushOut.z * this.velocity.z < 0) this.velocity.z *= 0.2;
+    }
     this.position.y += this.velocity.y * dt;
 
     const ceilFeetY = this.map.getCeiling(this.position, this.height);

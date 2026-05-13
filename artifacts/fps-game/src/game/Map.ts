@@ -76,45 +76,62 @@ export class Map {
     return null;
   }
 
+  // ── 16 XZ directions used by all wall-collision methods ─────────────────────
+  private static readonly WALL_DIRS: THREE.Vector3[] = (() => {
+    const dirs: THREE.Vector3[] = [];
+    const n = 16;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      dirs.push(new THREE.Vector3(Math.cos(a), 0, Math.sin(a)));
+    }
+    return dirs;
+  })();
+
+  // Returns true if a face's world-space normal is wall-like (not mostly floor/ceiling).
+  // Threshold 0.85: only skip surfaces tilted > ~58° from vertical (near-flat).
+  private _isWallFace(hit: THREE.Intersection): boolean {
+    if (!hit.face) return true; // no normal info → treat as wall
+    const wn = hit.face.normal.clone()
+      .transformDirection((hit.object as THREE.Mesh).matrixWorld);
+    return Math.abs(wn.y) <= 0.85;
+  }
+
+  // 5 sample heights inside the player capsule (feet+offset .. head)
+  private _wallHeights(pos: THREE.Vector3, height: number): number[] {
+    const feet = pos.y - height;
+    return [
+      feet + 0.12,          // ankles
+      feet + height * 0.28, // shin/knee
+      feet + height * 0.52, // waist
+      feet + height * 0.76, // chest
+      feet + height * 0.94, // shoulders
+    ];
+  }
+
   // ── XZ collision (horizontal raycasts — ignores floors/ceilings) ─────────────
   collidesXZ(pos: THREE.Vector3, height: number): boolean {
-    // No custom map yet → free movement on temp floor
     if (!this.collisionMeshes.length) return false;
 
-    const r = 0.44;
-    const d = r * 0.707; // diagonal component
-    // Test at three heights: ankles, waist, shoulders
-    const testYs = [pos.y - height + 0.3, pos.y - height * 0.55, pos.y - height * 0.18];
-    const dirs = [
-      new THREE.Vector3( 1,    0,  0),
-      new THREE.Vector3(-1,    0,  0),
-      new THREE.Vector3( 0,    0,  1),
-      new THREE.Vector3( 0,    0, -1),
-      new THREE.Vector3( d,    0,  d).normalize(),
-      new THREE.Vector3(-d,    0,  d).normalize(),
-      new THREE.Vector3( d,    0, -d).normalize(),
-      new THREE.Vector3(-d,    0, -d).normalize(),
-    ];
+    const r     = 0.52;
+    const far   = r + 0.08; // small extra reach catches surfaces right at boundary
+    const dirs  = Map.WALL_DIRS;
+    const testYs = this._wallHeights(pos, height);
 
     for (const ty of testYs) {
       const origin = new THREE.Vector3(pos.x, ty, pos.z);
       for (const dir of dirs) {
         this._rc.set(origin, dir);
-        this._rc.far = r;
+        this._rc.far = far;
         const hits = this._rc.intersectObjects(this.collisionMeshes, false);
         for (const hit of hits) {
-          // Skip surfaces that are mostly horizontal (floor/ceiling tiles)
-          if (hit.face) {
-            const wn = hit.face.normal.clone()
-              .transformDirection((hit.object as THREE.Mesh).matrixWorld);
-            if (Math.abs(wn.y) > 0.7) continue;
-          }
-          return true; // Wall-like surface
+          if (hit.distance > r) continue;       // within radius only
+          if (!this._isWallFace(hit)) continue; // skip flat floors/ceilings
+          return true;
         }
       }
     }
 
-    // Dynamic AABB check (pickups etc.)
+    // Dynamic AABB check (pickups, etc.)
     const feetY = pos.y - height;
     const pb = new THREE.Box3(
       new THREE.Vector3(pos.x - r, feetY,          pos.z - r),
@@ -124,6 +141,44 @@ export class Map {
       if (pb.intersectsBox(db)) return true;
     }
     return false;
+  }
+
+  // ── Push-out: ejects player from walls they are already overlapping ──────────
+  // Returns a corrective XZ displacement vector (may be zero).
+  computeWallPushOut(pos: THREE.Vector3, height: number): THREE.Vector3 {
+    if (!this.collisionMeshes.length) return new THREE.Vector3();
+
+    const r      = 0.52;
+    const dirs   = Map.WALL_DIRS;
+    const testYs = this._wallHeights(pos, height);
+    const push   = new THREE.Vector3();
+    let   hits   = 0;
+
+    for (const ty of testYs) {
+      const origin = new THREE.Vector3(pos.x, ty, pos.z);
+      for (const dir of dirs) {
+        this._rc.set(origin, dir);
+        this._rc.far = r;
+        const hs = this._rc.intersectObjects(this.collisionMeshes, false);
+        for (const h of hs) {
+          if (!this._isWallFace(h)) continue;
+          // How deep are we penetrating? Push back along -dir proportionally.
+          const pen = r - h.distance;
+          if (pen > 0) {
+            push.x -= dir.x * pen;
+            push.z -= dir.z * pen;
+            hits++;
+          }
+        }
+      }
+    }
+
+    if (hits > 0) {
+      // Average the push-out
+      push.x /= hits;
+      push.z /= hits;
+    }
+    return push;
   }
 
   // ── Minimap data (cached after load) ────────────────────────────────────────
