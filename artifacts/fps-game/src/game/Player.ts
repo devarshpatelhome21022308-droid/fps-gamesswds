@@ -9,8 +9,8 @@ const WALK_SPEED    = 8;
 const SPRINT_SPEED  = 16;
 const CROUCH_SPEED  = 4;
 const JUMP_FORCE    = 13;
-const RISE_GRAVITY  = -24;
-const FALL_GRAVITY  = -46;
+const RISE_GRAVITY  = -22;
+const FALL_GRAVITY  = -36;
 const ACCEL         = 22;
 const DECEL         = 28;
 const STAND_HEIGHT  = 2.0;
@@ -118,6 +118,7 @@ export class Player {
   private slideVZ = 0;
 
   private landingBob = 0;
+  private landingBobVel = 0;
   private wasOnGround = false;
   private prevVelY = 0;
 
@@ -468,6 +469,25 @@ export class Player {
     this.health = Math.min(this.maxHealth, this.health + amount);
   }
 
+  killInstantly() {
+    this.health = 0;
+  }
+
+  respawn(spawnPoints: THREE.Vector3[]) {
+    this.health = this.maxHealth;
+    this.velocity.set(0, 0, 0);
+    this.landingBob = 0;
+    this.landingBobVel = 0;
+    this.onGround = false;
+    this.sliding = false;
+    this.reloading = false;
+    this.shootCooldown = 0;
+    // Pick a random spawn point
+    const sp = spawnPoints[Math.floor(Math.random() * spawnPoints.length)]
+      ?? new THREE.Vector3(0, 4, 0);
+    this.position.set(sp.x, sp.y + 2, sp.z);
+  }
+
   getMuzzleWorldPosition(): THREE.Vector3 {
     const v = new THREE.Vector3();
     this.muzzlePoint.getWorldPosition(v);
@@ -622,19 +642,23 @@ export class Player {
 
     const overlapY = this.map.resolveVerticalOverlap(this.position, this.height);
     if (overlapY !== null && this.velocity.y <= 0) {
-      // Landing: camera bob if coming down fast
-      if (!this.wasOnGround && this.prevVelY < -6) {
-        this.landingBob = Math.min(0.12, Math.abs(this.prevVelY) * 0.006);
+      // Smooth landing: trigger bob only on significant impacts
+      if (!this.wasOnGround && this.prevVelY < -5) {
+        this.landingBob = Math.min(0.10, Math.abs(this.prevVelY) * 0.005);
+        this.landingBobVel = -Math.abs(this.prevVelY) * 0.018;
       }
       this.position.y = overlapY;
-      this.velocity.y = 0;
+      // Damp instead of hard-stop for a softer feel
+      this.velocity.y = this.velocity.y * -0.08;
+      if (Math.abs(this.velocity.y) < 0.1) this.velocity.y = 0;
       this.onGround = true;
     } else {
       const floorY = this.map.getFloor(this.position);
       const feetY  = this.position.y - this.height;
       if (feetY <= floorY + 0.02) {
-        if (!this.wasOnGround && this.prevVelY < -6) {
-          this.landingBob = Math.min(0.12, Math.abs(this.prevVelY) * 0.006);
+        if (!this.wasOnGround && this.prevVelY < -5) {
+          this.landingBob = Math.min(0.10, Math.abs(this.prevVelY) * 0.005);
+          this.landingBobVel = -Math.abs(this.prevVelY) * 0.018;
         }
         this.position.y = floorY + this.height;
         if (this.velocity.y < 0) { this.velocity.y = 0; this.onGround = true; }
@@ -645,8 +669,17 @@ export class Player {
 
     this.wasOnGround = this.onGround;
 
-    // Landing bob decay
-    this.landingBob = THREE.MathUtils.lerp(this.landingBob, 0, dt * 18);
+    // Spring-based landing bob — dips down then gently bounces back
+    if (this.onGround) {
+      this.landingBobVel += (-this.landingBob * 28 - this.landingBobVel * 7) * dt;
+      this.landingBob += this.landingBobVel * dt;
+      if (Math.abs(this.landingBob) < 0.0005 && Math.abs(this.landingBobVel) < 0.001) {
+        this.landingBob = 0;
+        this.landingBobVel = 0;
+      }
+    } else {
+      this.landingBob = THREE.MathUtils.lerp(this.landingBob, 0, dt * 6);
+    }
 
     // Weapon cooldowns
     this.shootCooldown = Math.max(0, this.shootCooldown - dt);

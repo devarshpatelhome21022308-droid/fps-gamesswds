@@ -522,19 +522,37 @@ function SettingsPanel({ show, onClose, sensitivity, onSensitivity, scopedMult, 
   );
 }
 
-function DeathScreen({ dead, killCount, onMenu }: { dead: boolean; killCount: number; onMenu: () => void }) {
+function DeathScreen({ dead, killCount, onMenu, onRespawn, isMultiplayer, isBoundary }: {
+  dead: boolean; killCount: number; onMenu: () => void;
+  onRespawn?: () => void; isMultiplayer?: boolean; isBoundary?: boolean;
+}) {
   if (!dead) return null;
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ background: "rgba(80,0,0,0.55)", backdropFilter: "blur(3px)", zIndex: 150 }}>
       <div style={{ textAlign: "center" }}>
         <div className="font-black tracking-widest mb-2" style={{ fontSize: "3.5rem", color: "#ff2222", textShadow: "0 0 40px rgba(255,0,0,0.8)" }}>YOU DIED</div>
-        <div className="font-mono text-sm mb-6" style={{ color: "rgba(255,255,255,0.5)" }}>{killCount} kill{killCount !== 1 ? "s" : ""} this run</div>
-        <button onClick={onMenu} className="px-10 py-3 rounded-xl font-bold text-xs tracking-widest uppercase font-mono"
-          style={{ background: "linear-gradient(135deg,#cc1111,#7a0808)", color: "white", border: "1px solid rgba(255,50,50,0.4)", cursor: "pointer" }}
-          onMouseEnter={e => { e.currentTarget.style.filter = "brightness(1.2)"; }}
-          onMouseLeave={e => { e.currentTarget.style.filter = "brightness(1)"; }}>
-          Main Menu
-        </button>
+        {isBoundary && (
+          <div className="font-mono text-sm mb-1" style={{ color: "#ffcc00", letterSpacing: "0.15em" }}>⚠ OUT OF BOUNDS — ELIMINATED</div>
+        )}
+        {!isMultiplayer && (
+          <div className="font-mono text-sm mb-6" style={{ color: "rgba(255,255,255,0.5)" }}>{killCount} kill{killCount !== 1 ? "s" : ""} this run</div>
+        )}
+        <div className="flex flex-col gap-2 mt-4">
+          {isMultiplayer && onRespawn && (
+            <button onClick={onRespawn} className="px-10 py-3 rounded-xl font-bold text-xs tracking-widest uppercase font-mono"
+              style={{ background: "linear-gradient(135deg,#00cc40,#007a25)", color: "white", border: "1px solid rgba(0,255,85,0.4)", cursor: "pointer" }}
+              onMouseEnter={e => { e.currentTarget.style.filter = "brightness(1.2)"; }}
+              onMouseLeave={e => { e.currentTarget.style.filter = "brightness(1)"; }}>
+              ▶ Respawn
+            </button>
+          )}
+          <button onClick={onMenu} className="px-10 py-3 rounded-xl font-bold text-xs tracking-widest uppercase font-mono"
+            style={{ background: "linear-gradient(135deg,#cc1111,#7a0808)", color: "white", border: "1px solid rgba(255,50,50,0.4)", cursor: "pointer" }}
+            onMouseEnter={e => { e.currentTarget.style.filter = "brightness(1.2)"; }}
+            onMouseLeave={e => { e.currentTarget.style.filter = "brightness(1)"; }}>
+            Main Menu
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -581,6 +599,8 @@ export default function Game() {
   const chatInputRef = useRef<HTMLInputElement>(null);
   const [nearbyDrop,  setNearbyDrop]  = useState(false);
   const [pickupFlash, setPickupFlash] = useState<WeaponType | null>(null);
+  const [mpPlayerCount, setMpPlayerCount] = useState(1);
+  const [boundaryWarning, setBoundaryWarning] = useState(false);
 
   const recentKillsRef = useRef<number[]>([]);
   const pointsRef = useRef(0);
@@ -622,12 +642,17 @@ export default function Game() {
 
   const handleChatKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
-      if (chatInput.trim()) sendChat(chatInput, playerName);
+      if (chatInput.trim()) {
+        if (gameMode === "multiplayer" && engineRef.current) {
+          engineRef.current.sendChat(chatInput.trim());
+        }
+        sendChat(chatInput, playerName);
+      }
       closeChat();
     }
     if (e.key === "Escape") closeChat();
     e.stopPropagation();
-  }, [chatInput, playerName, sendChat, closeChat]);
+  }, [chatInput, playerName, gameMode, sendChat, closeChat]);
 
   const stopGame = useCallback(() => {
     if (statsIntervalRef.current) { clearInterval(statsIntervalRef.current); statsIntervalRef.current = null; }
@@ -637,7 +662,7 @@ export default function Game() {
     audioRef.current  = null;
   }, []);
 
-  const launchEngine = useCallback((primary: PrimaryWeaponType, mode: GameMode) => {
+  const launchEngine = useCallback((primary: PrimaryWeaponType, mode: GameMode, code?: string) => {
     if (!canvasRef.current) return;
     const audio = new AudioManager();
     audioRef.current = audio;
@@ -706,6 +731,21 @@ export default function Game() {
       setDead(true);
     };
 
+    engine.onBoundaryDeath = () => {
+      setBoundaryWarning(true);
+      setDead(true);
+      setDeathCount(c => c + 1);
+      setTimeout(() => setBoundaryWarning(false), 4000);
+    };
+
+    engine.onChatMessage = (name, text) => {
+      const id = nextId();
+      setChatLog(prev => [...prev.slice(-14), { id, name: name.toUpperCase(), text, ts: Date.now() }]);
+      setTimeout(() => setChatLog(prev => prev.filter(m => m.id !== id)), 8000);
+    };
+
+    engine.onPlayerCountChanged = (count) => setMpPlayerCount(count);
+
     engine.onWeaponPickup = (type) => {
       setPickupFlash(type);
       setTimeout(() => setPickupFlash(null), 2200);
@@ -733,8 +773,16 @@ export default function Game() {
       }, 1000);
     }
 
-    if (mode === "multiplayer") engine.setMultiplayerMode(true);
+    if (mode === "multiplayer") {
+      engine.setMultiplayerMode(true);
+    }
     engine.start();
+
+    if (mode === "multiplayer") {
+      const finalCode = (code ?? roomCode).toUpperCase();
+      const finalName = nameInput.trim() || "Operator";
+      engine.connectMultiplayer(finalCode, finalName);
+    }
 
     const onLock = () => setLocked(document.pointerLockElement === canvasRef.current);
     document.addEventListener("pointerlockchange", onLock);
@@ -753,10 +801,22 @@ export default function Game() {
     setChatActive(false); setChatInput(""); setChatLog([]);
     setHitArrows([]); setMultiKillNotif(null);
     setNearbyDrop(false); setPickupFlash(null);
-    if (code) setRoomCode(code);
+    setMpPlayerCount(1); setBoundaryWarning(false);
+    const finalCode = code ?? genRoomCode();
+    if (code) setRoomCode(code); else setRoomCode(finalCode);
     setScreen("playing");
-    setTimeout(() => launchEngine(selectedPrimary, mode), 0);
+    setTimeout(() => launchEngine(selectedPrimary, mode, finalCode), 0);
   }, [nameInput, launchEngine, selectedPrimary]);
+
+  const handleRespawn = useCallback(() => {
+    setDead(false);
+    setBoundaryWarning(false);
+    engineRef.current?.respawnPlayer();
+    setTimeout(() => {
+      const canvas = canvasRef.current; if (!canvas) return;
+      try { (canvas.requestPointerLock as any)({ unadjustedMovement: true }); } catch { canvas.requestPointerLock(); }
+    }, 100);
+  }, []);
 
   const handleBackToMenu = useCallback(() => {
     stopGame();
@@ -1068,7 +1128,7 @@ export default function Game() {
         <div className="absolute font-mono pointer-events-none" style={{ top: "1rem", left: "50%", transform: "translateX(-50%)", zIndex: 50 }}>
           <div style={{ background: "rgba(0,0,0,0.7)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "0.6rem", padding: "0.4rem 1.2rem", textAlign: "center" }}>
             <div style={{ fontSize: "1.3rem", fontWeight: 900, color: matchTimeLeft < 30 ? "#ff4444" : "white", letterSpacing: "0.1em" }}>{formatTime(matchTimeLeft)}</div>
-            <div style={{ fontSize: "0.55rem", letterSpacing: "0.3em", color: "rgba(0,170,255,0.6)" }}>ROOM: {roomCode}</div>
+            <div style={{ fontSize: "0.55rem", letterSpacing: "0.3em", color: "rgba(0,170,255,0.6)" }}>ROOM: {roomCode} · {mpPlayerCount} PLAYER{mpPlayerCount !== 1 ? "S" : ""}</div>
           </div>
         </div>
       )}
@@ -1111,7 +1171,7 @@ export default function Game() {
       <SettingsPanel show={showSettings} onClose={() => setShowSettings(false)} sensitivity={sensitivity} onSensitivity={handleSensitivity} scopedMult={scopedMult} onScopedMult={handleScopedMult} />
 
       {/* Death screen */}
-      <DeathScreen dead={dead} killCount={killCount} onMenu={handleBackToMenu} />
+      <DeathScreen dead={dead} killCount={killCount} onMenu={handleBackToMenu} onRespawn={handleRespawn} isMultiplayer={gameMode === "multiplayer"} isBoundary={boundaryWarning} />
 
       {/* Click to lock */}
       {!locked && !dead && !paused && !chatActive && (
