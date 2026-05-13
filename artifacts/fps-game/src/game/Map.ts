@@ -81,19 +81,25 @@ export class Map {
     // No custom map yet → free movement on temp floor
     if (!this.collisionMeshes.length) return false;
 
-    const r = 0.36;
-    // Test at two heights: low (step level) and waist
-    const testYs = [pos.y - height + 0.5, pos.y - height * 0.5];
+    const r = 0.44;
+    const d = r * 0.707; // diagonal component
+    // Test at three heights: ankles, waist, shoulders
+    const testYs = [pos.y - height + 0.3, pos.y - height * 0.55, pos.y - height * 0.18];
     const dirs = [
-      new THREE.Vector3( 1, 0,  0),
-      new THREE.Vector3(-1, 0,  0),
-      new THREE.Vector3( 0, 0,  1),
-      new THREE.Vector3( 0, 0, -1),
+      new THREE.Vector3( 1,    0,  0),
+      new THREE.Vector3(-1,    0,  0),
+      new THREE.Vector3( 0,    0,  1),
+      new THREE.Vector3( 0,    0, -1),
+      new THREE.Vector3( d,    0,  d).normalize(),
+      new THREE.Vector3(-d,    0,  d).normalize(),
+      new THREE.Vector3( d,    0, -d).normalize(),
+      new THREE.Vector3(-d,    0, -d).normalize(),
     ];
 
     for (const ty of testYs) {
+      const origin = new THREE.Vector3(pos.x, ty, pos.z);
       for (const dir of dirs) {
-        this._rc.set(new THREE.Vector3(pos.x, ty, pos.z), dir);
+        this._rc.set(origin, dir);
         this._rc.far = r;
         const hits = this._rc.intersectObjects(this.collisionMeshes, false);
         for (const hit of hits) {
@@ -101,7 +107,7 @@ export class Map {
           if (hit.face) {
             const wn = hit.face.normal.clone()
               .transformDirection((hit.object as THREE.Mesh).matrixWorld);
-            if (Math.abs(wn.y) > 0.72) continue;
+            if (Math.abs(wn.y) > 0.7) continue;
           }
           return true; // Wall-like surface
         }

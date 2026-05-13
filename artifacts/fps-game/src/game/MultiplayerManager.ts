@@ -12,6 +12,7 @@ export interface RemotePlayer {
   healthBar: THREE.Mesh;
   healthBarBg: THREE.Mesh;
   lastUpdate: number;
+  firstUpdate: boolean;
 }
 
 type MPMessage =
@@ -42,6 +43,7 @@ export class MultiplayerManager {
   private moveThrottle = 0;
 
   remotePlayers = new Map<string, RemotePlayer>();
+  private playerStats = new Map<string, { name: string; kills: number; deaths: number }>();
 
   onYouHit: ((amount: number, headshot: boolean, attackerId: string) => void) | null = null;
   onPlayerKilled: ((killerName: string, killedName: string, isLocalKiller: boolean) => void) | null = null;
@@ -92,6 +94,7 @@ export class MultiplayerManager {
   private _handleMessage(msg: MPMessage) {
     if (msg.type === "joined") {
       this.localId = msg.id;
+      this.playerStats.set(this.localId, { name: this.name, kills: 0, deaths: 0 });
       for (const p of msg.players) this._addRemotePlayer(p);
       this.onPlayerCountChanged?.(this.remotePlayers.size + 1);
     }
@@ -109,6 +112,12 @@ export class MultiplayerManager {
         rp.pitch = msg.pitch;
         rp.health = msg.health;
         rp.lastUpdate = performance.now();
+        if (rp.firstUpdate) {
+          // Snap to real position immediately on first update
+          rp.mesh.position.set(msg.x, msg.y - 2.0, msg.z);
+          rp.mesh.visible = rp.health > 0;
+          rp.firstUpdate = false;
+        }
         this._updatePlayerUI(rp);
       }
     }
@@ -127,6 +136,11 @@ export class MultiplayerManager {
         const isLocalKiller = msg.killerId === this.localId;
         const killerRp = this.remotePlayers.get(msg.killerId);
         const killerName = isLocalKiller ? this.name : (killerRp?.name ?? "Unknown");
+        // Track stats
+        const ks = isLocalKiller ? this.playerStats.get(this.localId) : this.playerStats.get(msg.killerId);
+        if (ks) ks.kills++;
+        const ds = this.playerStats.get(msg.id);
+        if (ds) ds.deaths++;
         this.onPlayerKilled?.(killerName, rp.name, isLocalKiller);
       }
     }
@@ -215,6 +229,10 @@ export class MultiplayerManager {
     sprite.scale.set(1.4, 0.35, 1);
     group.add(sprite);
 
+    // Scale up slightly for better visibility
+    group.scale.setScalar(1.15);
+    // Start hidden — will snap & show on first player_move
+    group.visible = false;
     group.position.set(info.x, info.y - 2.0, info.z);
 
     const rp: RemotePlayer = {
@@ -229,10 +247,14 @@ export class MultiplayerManager {
       healthBar: hb,
       healthBarBg: hbBg,
       lastUpdate: performance.now(),
+      firstUpdate: true,
     };
 
     this.scene.add(group);
     this.remotePlayers.set(info.id, rp);
+    if (!this.playerStats.has(info.id)) {
+      this.playerStats.set(info.id, { name: info.name, kills: 0, deaths: 0 });
+    }
     this._updatePlayerUI(rp);
   }
 
@@ -285,20 +307,20 @@ export class MultiplayerManager {
     // Update remote player mesh positions (interpolated)
     const now = performance.now();
     for (const rp of this.remotePlayers.values()) {
+      if (rp.firstUpdate) continue; // not yet positioned, stay hidden
       const age = (now - rp.lastUpdate) / 1000;
-      const lerpFactor = Math.min(1, dt * 14); // fast interpolation
-      rp.mesh.position.lerp(
-        new THREE.Vector3(rp.position.x, rp.position.y - 2.0, rp.position.z),
-        lerpFactor
-      );
-      // Rotate group to face yaw
+      const target = new THREE.Vector3(rp.position.x, rp.position.y - 2.0, rp.position.z);
+      // Snap if very far off (e.g. after respawn), lerp otherwise
+      const dist = rp.mesh.position.distanceTo(target);
+      if (dist > 10) {
+        rp.mesh.position.copy(target);
+      } else {
+        rp.mesh.position.lerp(target, Math.min(1, dt * 16));
+      }
       rp.mesh.rotation.y = -rp.yaw;
-      // Fade out if stale (>2s without update)
-      if (age > 2) rp.mesh.visible = false;
-      else if (rp.health > 0) rp.mesh.visible = true;
-
-      // Health bars always face camera (billboard effect via Y-only rotation doesn't help for flat mesh)
-      // Just keep them in world space — they're small and readable
+      // Hide if stale (>6s no update) or dead
+      if (age > 6 || rp.health <= 0) rp.mesh.visible = false;
+      else rp.mesh.visible = true;
     }
   }
 
@@ -372,6 +394,24 @@ export class MultiplayerManager {
 
   getPlayerCount(): number {
     return this.remotePlayers.size + (this.localId ? 1 : 0);
+  }
+
+  recordLocalDeath() {
+    const s = this.playerStats.get(this.localId);
+    if (s) s.deaths++;
+  }
+
+  recordLocalKill() {
+    const s = this.playerStats.get(this.localId);
+    if (s) s.kills++;
+  }
+
+  getLeaderboardData(): { id: string; name: string; kills: number; deaths: number; isLocal: boolean }[] {
+    const entries: { id: string; name: string; kills: number; deaths: number; isLocal: boolean }[] = [];
+    for (const [id, stats] of this.playerStats) {
+      entries.push({ id, name: stats.name, kills: stats.kills, deaths: stats.deaths, isLocal: id === this.localId });
+    }
+    return entries.sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
   }
 
   isConnected(): boolean { return this.connected; }

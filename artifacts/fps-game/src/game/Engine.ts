@@ -180,6 +180,7 @@ export class Engine {
       if (this.player.isDead() && !this.deadReported) {
         this.deadReported = true;
         this.mp.sendDead(_attackerId);
+        this.mp.recordLocalDeath();
         this.onLocalPlayerDied?.();
       }
     };
@@ -187,6 +188,7 @@ export class Engine {
     this.mp.onChatMessage = (name, text) => { this.onChatMessage?.(name, text); };
     this.mp.onPlayerCountChanged = (count) => { this.onPlayerCountChanged?.(count); };
     this.mp.onPlayerKilled = (killerName, victimName, isLocalKiller) => {
+      if (isLocalKiller) this.mp.recordLocalKill();
       this.onKillFeed?.(killerName, victimName, isLocalKiller);
     };
 
@@ -210,6 +212,10 @@ export class Engine {
   }
 
   getMultiplayerManager(): MultiplayerManager { return this.mp; }
+
+  getMpLeaderboard() {
+    return this.multiplayerMode ? this.mp.getLeaderboardData() : null;
+  }
 
   private setupLighting() {
     const hemi = new THREE.HemisphereLight(0xffd090, 0x8a6e32, 1.1);

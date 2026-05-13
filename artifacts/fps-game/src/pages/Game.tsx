@@ -147,14 +147,16 @@ function codeLabel(code: string): string {
     .replace("Backquote", "`").replace("Minus", "-").replace("Equal", "=");
 }
 
-function Leaderboard({ show, playerName, playerKills, playerDeaths, playerAssists, playerPoints }: {
+interface MpLbEntry { id: string; name: string; kills: number; deaths: number; isLocal: boolean }
+
+function Leaderboard({ show, playerName, playerKills, playerDeaths, playerAssists, playerPoints, mpEntries }: {
   show: boolean; playerName: string; playerKills: number; playerDeaths: number;
   playerAssists: number; playerPoints: number;
+  mpEntries?: MpLbEntry[] | null;
 }) {
   if (!show) return null;
-  const entries: LeaderboardEntry[] = [
-    { name: playerName.toUpperCase() || "OPERATOR", kills: playerKills, deaths: playerDeaths, assists: playerAssists, points: playerPoints, isPlayer: true },
-  ].sort((a, b) => b.points - a.points);
+
+  const isMultiplayer = mpEntries && mpEntries.length > 0;
 
   return (
     <div className="absolute inset-0 flex items-center justify-center pointer-events-none"
@@ -166,39 +168,77 @@ function Leaderboard({ show, playerName, playerKills, playerDeaths, playerAssist
         padding: "1.5rem 2rem",
       }}>
         <div className="flex items-center justify-between mb-4">
-          <div style={{ fontSize: "0.65rem", letterSpacing: "0.45em", color: "rgba(0,255,85,0.5)" }}>── Combat Report ──</div>
+          <div style={{ fontSize: "0.65rem", letterSpacing: "0.45em", color: "rgba(0,255,85,0.5)" }}>
+            {isMultiplayer ? "── Live Scoreboard ──" : "── Combat Report ──"}
+          </div>
           <div style={{ fontSize: "0.65rem", letterSpacing: "0.3em", color: "rgba(255,255,255,0.2)" }}>Hold TAB</div>
         </div>
-        <div className="grid gap-2 mb-2 px-2" style={{ gridTemplateColumns: "2rem 1fr 4rem 4rem 4rem 4rem 5rem", fontSize: "0.62rem", letterSpacing: "0.25em", textTransform: "uppercase", color: "rgba(0,255,85,0.45)" }}>
-          <span>#</span><span>Callsign</span>
-          <span className="text-right">KDR</span><span className="text-right">Kills</span>
-          <span className="text-right">Deaths</span><span className="text-right">Assists</span>
-          <span className="text-right">Points</span>
-        </div>
-        <div style={{ borderTop: "1px solid rgba(0,255,85,0.1)", marginBottom: "0.5rem" }} />
-        <div className="flex flex-col gap-1">
-          {entries.map((e, i) => {
-            const kdr = e.deaths === 0 ? e.kills.toFixed(1) : (e.kills / e.deaths).toFixed(2);
-            return (
-              <div key={e.name} className="grid gap-2 px-2 py-1.5 rounded-lg items-center" style={{
-                gridTemplateColumns: "2rem 1fr 4rem 4rem 4rem 4rem 5rem",
-                background: "rgba(0,255,85,0.07)", border: "1px solid rgba(0,255,85,0.2)", fontSize: "0.78rem",
-              }}>
-                <span style={{ color: "#ffcc00", fontWeight: 900 }}>{i + 1}</span>
-                <span style={{ color: "#00ff55", fontWeight: 900, letterSpacing: "0.06em" }}>
-                  {e.name}<span style={{ fontSize: "0.6rem", marginLeft: "0.5rem", color: "rgba(0,255,85,0.5)" }}>[YOU]</span>
-                </span>
-                <span className="text-right" style={{ color: "#00ff88", fontWeight: 700 }}>{kdr}</span>
-                <span className="text-right" style={{ color: "#ffcc00", fontWeight: 700 }}>{e.kills}</span>
-                <span className="text-right" style={{ color: "rgba(255,80,80,0.8)" }}>{e.deaths}</span>
-                <span className="text-right" style={{ color: "rgba(100,200,255,0.8)" }}>{e.assists}</span>
-                <span className="text-right" style={{ color: "#00ff88", fontWeight: 700 }}>{e.points}</span>
-              </div>
-            );
-          })}
-        </div>
+
+        {isMultiplayer ? (
+          <>
+            <div className="grid gap-2 mb-2 px-2" style={{ gridTemplateColumns: "2rem 1fr 4rem 4rem 4rem", fontSize: "0.62rem", letterSpacing: "0.25em", textTransform: "uppercase", color: "rgba(0,255,85,0.45)" }}>
+              <span>#</span><span>Callsign</span>
+              <span className="text-right">KDR</span><span className="text-right">Kills</span>
+              <span className="text-right">Deaths</span>
+            </div>
+            <div style={{ borderTop: "1px solid rgba(0,255,85,0.1)", marginBottom: "0.5rem" }} />
+            <div className="flex flex-col gap-1">
+              {mpEntries!.map((e, i) => {
+                const kdr = e.deaths === 0 ? (e.kills > 0 ? "∞" : "—") : (e.kills / e.deaths).toFixed(2);
+                return (
+                  <div key={e.id} className="grid gap-2 px-2 py-1.5 rounded-lg items-center" style={{
+                    gridTemplateColumns: "2rem 1fr 4rem 4rem 4rem",
+                    background: e.isLocal ? "rgba(0,255,85,0.13)" : "rgba(255,255,255,0.04)",
+                    border: e.isLocal ? "1px solid rgba(0,255,85,0.4)" : "1px solid rgba(255,255,255,0.07)",
+                    fontSize: "0.78rem",
+                  }}>
+                    <span style={{ color: i === 0 ? "#ffcc00" : "rgba(255,255,255,0.4)", fontWeight: 900 }}>{i + 1}</span>
+                    <span style={{ color: e.isLocal ? "#00ff55" : "rgba(255,100,100,0.9)", fontWeight: 900, letterSpacing: "0.06em" }}>
+                      {e.name.toUpperCase()}
+                      {e.isLocal && <span style={{ fontSize: "0.6rem", marginLeft: "0.5rem", color: "rgba(0,255,85,0.5)" }}>[YOU]</span>}
+                    </span>
+                    <span className="text-right" style={{ color: "#00ff88", fontWeight: 700 }}>{kdr}</span>
+                    <span className="text-right" style={{ color: "#ffcc00", fontWeight: 700 }}>{e.kills}</span>
+                    <span className="text-right" style={{ color: "rgba(255,80,80,0.8)" }}>{e.deaths}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="grid gap-2 mb-2 px-2" style={{ gridTemplateColumns: "2rem 1fr 4rem 4rem 4rem 4rem 5rem", fontSize: "0.62rem", letterSpacing: "0.25em", textTransform: "uppercase", color: "rgba(0,255,85,0.45)" }}>
+              <span>#</span><span>Callsign</span>
+              <span className="text-right">KDR</span><span className="text-right">Kills</span>
+              <span className="text-right">Deaths</span><span className="text-right">Assists</span>
+              <span className="text-right">Points</span>
+            </div>
+            <div style={{ borderTop: "1px solid rgba(0,255,85,0.1)", marginBottom: "0.5rem" }} />
+            <div className="flex flex-col gap-1">
+              {[{ name: playerName.toUpperCase() || "OPERATOR", kills: playerKills, deaths: playerDeaths, assists: playerAssists, points: playerPoints }].map((e, i) => {
+                const kdr = e.deaths === 0 ? e.kills.toFixed(1) : (e.kills / e.deaths).toFixed(2);
+                return (
+                  <div key={e.name} className="grid gap-2 px-2 py-1.5 rounded-lg items-center" style={{
+                    gridTemplateColumns: "2rem 1fr 4rem 4rem 4rem 4rem 5rem",
+                    background: "rgba(0,255,85,0.07)", border: "1px solid rgba(0,255,85,0.2)", fontSize: "0.78rem",
+                  }}>
+                    <span style={{ color: "#ffcc00", fontWeight: 900 }}>{i + 1}</span>
+                    <span style={{ color: "#00ff55", fontWeight: 900, letterSpacing: "0.06em" }}>
+                      {e.name}<span style={{ fontSize: "0.6rem", marginLeft: "0.5rem", color: "rgba(0,255,85,0.5)" }}>[YOU]</span>
+                    </span>
+                    <span className="text-right" style={{ color: "#00ff88", fontWeight: 700 }}>{kdr}</span>
+                    <span className="text-right" style={{ color: "#ffcc00", fontWeight: 700 }}>{e.kills}</span>
+                    <span className="text-right" style={{ color: "rgba(255,80,80,0.8)" }}>{e.deaths}</span>
+                    <span className="text-right" style={{ color: "rgba(100,200,255,0.8)" }}>{e.assists}</span>
+                    <span className="text-right" style={{ color: "#00ff88", fontWeight: 700 }}>{e.points}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
         <div style={{ borderTop: "1px solid rgba(0,255,85,0.08)", marginTop: "0.75rem", paddingTop: "0.5rem", textAlign: "center", fontSize: "0.6rem", letterSpacing: "0.25em", color: "rgba(255,255,255,0.18)" }}>
-          RELEASE TAB TO DISMISS · Points: Kill=100, Headshot=150
+          {isMultiplayer ? "RELEASE TAB TO DISMISS · LIVE SCORES" : "RELEASE TAB TO DISMISS · Points: Kill=100, Headshot=150"}
         </div>
       </div>
     </div>
@@ -862,11 +902,19 @@ export default function Game() {
     setSelectedPrimary(t); localStorage.setItem("wz_primary", t);
   }, []);
 
+  const [mpLeaderboard, setMpLeaderboard] = useState<MpLbEntry[] | null>(null);
+
   useEffect(() => {
     if (screen !== "playing") return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (chatActive) return;
-      if (e.code === "Tab" && gameMode === "multiplayer") { e.preventDefault(); setShowLeaderboard(true); }
+      if (e.code === "Tab") {
+        e.preventDefault();
+        if (gameMode === "multiplayer" && engineRef.current) {
+          setMpLeaderboard(engineRef.current.getMpLeaderboard());
+        }
+        setShowLeaderboard(true);
+      }
       if (e.code === "Digit0") { e.preventDefault(); setShowPerfOverlay(p => !p); }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -1200,7 +1248,7 @@ export default function Game() {
       )}
 
       {/* Leaderboard */}
-      <Leaderboard show={showLeaderboard} playerName={playerName} playerKills={killCount} playerDeaths={deathCount} playerAssists={assists} playerPoints={points} />
+      <Leaderboard show={showLeaderboard} playerName={playerName} playerKills={killCount} playerDeaths={deathCount} playerAssists={assists} playerPoints={points} mpEntries={gameMode === "multiplayer" ? mpLeaderboard : null} />
 
       {/* Pause menu */}
       <PauseMenu show={paused && !showSettings} onResume={handleResume} onSettings={() => setShowSettings(true)} onMenu={handleBackToMenu} />
